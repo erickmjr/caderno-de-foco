@@ -83,6 +83,12 @@ O plano gratuito Spark cobre com folga o uso de duas pessoas: 50 mil leituras e 
 .\opencode\iniciar-ia.ps1 -Senha "uma-senha-forte" -Site "https://ID-DO-PROJETO.web.app"
 ```
 
+Se o Windows bloquear o script pela política de execução, rode na mesma pasta:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\opencode\iniciar-ia.ps1 -Senha "uma-senha-forte" -Site "https://ID-DO-PROJETO.web.app"
+```
+
 ```bash
 # Linux ou macOS
 ./opencode/iniciar-ia.sh uma-senha-forte https://ID-DO-PROJETO.web.app
