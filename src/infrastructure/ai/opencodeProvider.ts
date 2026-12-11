@@ -113,6 +113,41 @@ function cleanText(value: unknown): string {
     .trim();
 }
 
+/** A busca da web às vezes devolve o endereço no lugar do título: "dominio.com/.../artigo.pdf". */
+function looksLikeUrlTitle(title: string): boolean {
+  const t = title.trim();
+  return /^(https?:\/\/|www\.)/i.test(t)
+    || /^[a-z0-9][a-z0-9-]*(\.[a-z0-9-]+)+(\/|$)/i.test(t)
+    || (t.length > 60 && !/\s/.test(t));
+}
+
+/** Transforma o fim da URL num título legível: "artigo_-_crime_tentado_.pdf" → "Artigo crime tentado". */
+function titleFromUrl(url: string): string {
+  const u = new URL(url);
+  const host = u.hostname.replace(/^www\./, '');
+  let last = '';
+  try { last = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() ?? ''); } catch { /* url com escape inválido */ }
+  const base = last
+    .replace(/\.(pdf|html?|aspx?|php|txt)$/i, '')
+    .replace(/[-_+]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const label = base.length > 2 ? base : host;
+  const text = `${label.charAt(0).toUpperCase()}${label.slice(1)} — ${host}`;
+  return text.length > 90 ? `${text.slice(0, 87).trimEnd()}…` : text;
+}
+
+/** Título curto e legível, mesmo quando a fonte entrega uma URL crua. */
+export function readableTitle(title: string, url?: string): string {
+  const t = cleanText(title);
+  if (t && !looksLikeUrlTitle(t)) return t.length > 110 ? `${t.slice(0, 107).trimEnd()}…` : t;
+  if (url) return titleFromUrl(url);
+  if (t) {
+    try { return titleFromUrl(`https://${t}`); } catch { return `${t.slice(0, 87).trimEnd()}…`; }
+  }
+  return url ? new URL(url).hostname.replace(/^www\./, '') : 'Leitura sugerida';
+}
+
 async function errorMessage(r: Response): Promise<string | null> {
   try {
     const body = (await r.json()) as { message?: unknown; reason?: unknown };
@@ -293,7 +328,7 @@ export class OpencodeProvider implements AiProvider {
         count += 1;
         const note = hit.content.length > 190 ? `${hit.content.slice(0, 187).trimEnd()}…` : hit.content;
         out.push({
-          title: hit.title || new URL(hit.url).hostname.replace(/^www\./, ''),
+          title: readableTitle(hit.title, hit.url),
           level,
           url: hit.url,
           note: note || 'Resultado de busca para este tema.',
@@ -360,7 +395,8 @@ export class OpencodeProvider implements AiProvider {
           if (!x || typeof x !== 'object') return null;
           const raw = x as Record<string, unknown>;
           const level = readingLevel(raw.level);
-          const title = String(raw.title ?? '').trim();
+          const url = webUrl(raw.url);
+          const title = readableTitle(String(raw.title ?? ''), url);
           if (!level || !title) return null;
           const key = title.toLowerCase();
           if (seen.has(key)) return null;
@@ -371,7 +407,7 @@ export class OpencodeProvider implements AiProvider {
             author: String(raw.author ?? '').trim() || undefined,
             level,
             minutes: Number.isFinite(minutes) && minutes > 0 ? Math.round(minutes) : undefined,
-            url: webUrl(raw.url),
+            url,
             note: String(raw.note ?? '').trim(),
           };
         })

@@ -1,10 +1,11 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { addDays, clock, formatDay, formatMinutes, today } from '../domain/dates';
 import { rankCandidates, type Candidate } from '../domain/nextStep';
 import { completeReview } from '../domain/spaced';
-import { DURATIONS, EFFORT_LABEL, ENERGY_LABEL, type Effort, type Energy, type Priority, type Task } from '../domain/types';
-import { Dot, Empty, More, SubjectSelect, useSubjects } from './components/common';
+import { DURATIONS, EFFORT_LABEL, ENERGY_LABEL, type Energy, type Task } from '../domain/types';
+import { Dot, Empty, More, useSubjects } from './components/common';
 import { Readings } from './Readings';
+import { TaskForm } from './TaskForm';
 import { newId, useAi, useData, useToast } from './state';
 import { useTimer } from './timer';
 
@@ -80,7 +81,7 @@ function NextStep() {
   return (
     <section className="next" aria-labelledby="next-h">
       <p className="next-label">Próximo passo{list.length > 1 ? `, opção ${(skip % list.length) + 1} de ${list.length}` : ''}</p>
-      <h2 id="next-h" className="next-title"><mark className="sweep">{c.title}</mark></h2>
+      <h2 id="next-h" className="next-title"><mark key={c.id} className="sweep">{c.title}</mark></h2>
       {c.firstStep && <p className="next-step">Comece por: {c.firstStep}</p>}
       <p className="next-why">
         {subject && <><Dot color={subject.color} />{subject.name}. </>}
@@ -186,17 +187,15 @@ function Ritual() {
 
 /* ---------- Tarefas ---------- */
 
-interface Draft { id: string; title: string; pri: Priority; eff: Effort; subj: string; date: string }
-const emptyDraft = (): Draft => ({ id: '', title: '', pri: 2, eff: 'medio', subj: '', date: today() });
-
 function Tasks() {
   const { tasks, gw } = useData();
   const { focusOn, durations } = useTimer();
   const ai = useAi();
   const { map } = useSubjects();
   const toast = useToast();
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [editing, setEditing] = useState<Task | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
   const d = today();
 
   const order = (a: Task, b: Task) => Number(a.done) - Number(b.done) || a.pri - b.pri || a.created - b.created;
@@ -204,23 +203,38 @@ function Tasks() {
   const now = tasks.filter((t) => t.date === d || (t.done && t.doneAt === d && t.date < d)).sort(order);
   const later = tasks.filter((t) => !t.done && t.date > d).sort((a, b) => a.date.localeCompare(b.date) || order(a, b));
   const highs = tasks.filter((t) => !t.done && t.date <= d && t.pri === 1).length;
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const title = draft.title.trim();
-    if (!title) return;
-    const old = tasks.find((t) => t.id === draft.id);
-    const task: Task = old
-      ? { ...old, title, pri: draft.pri, eff: draft.eff, subj: draft.subj, date: draft.date || d }
-      : { id: newId(), title, pri: draft.pri, eff: draft.eff, subj: draft.subj, date: draft.date || d, done: false, doneAt: null, created: Date.now() };
-    void gw.tasks.save(task);
-    setDraft({ ...emptyDraft(), pri: draft.pri, eff: draft.eff, subj: old ? '' : draft.subj });
-  };
+  const groupSize = (t: Task) => (t.group ? tasks.filter((x) => x.group === t.group).length : 0);
 
   const toggle = (t: Task) => void gw.tasks.save({ ...t, done: !t.done, doneAt: t.done ? null : d });
   const remove = (t: Task) => {
     void gw.tasks.remove(t.id);
     toast({ text: 'Tarefa apagada.', undo: () => void gw.tasks.save(t) });
+  };
+  const removeSeries = (t: Task) => {
+    const series = tasks.filter((x) => x.group === t.group);
+    void Promise.all(series.map((x) => gw.tasks.remove(x.id)));
+    toast({
+      text: `${series.length} tarefas da série apagadas.`,
+      undo: () => void Promise.all(series.map((x) => gw.tasks.save(x))),
+    });
+  };
+  const repeat = (t: Task) => {
+    const copy: Task = {
+      ...t,
+      id: newId(),
+      date: addDays(t.date, 7),
+      done: false,
+      doneAt: null,
+      created: Date.now(),
+      group: undefined,
+      steps: t.steps?.map((s) => ({ ...s, done: false })),
+    };
+    void gw.tasks.save(copy);
+    toast({ text: `Tarefa repetida em ${formatDay(copy.date)}.`, undo: () => void gw.tasks.remove(copy.id) });
+  };
+  const edit = (t: Task) => {
+    setEditing(t);
+    requestAnimationFrame(() => formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   };
   const split = async (t: Task) => {
     setBusy(t.id);
@@ -239,7 +253,13 @@ function Tasks() {
 
   const row = (t: Task) => {
     const s = map.get(t.subj);
-    const meta = [t.date !== d ? formatDay(t.date) : '', s?.name ?? '', `esforço ${EFFORT_LABEL[t.eff].toLowerCase()}`].filter(Boolean).join(', ');
+    const series = groupSize(t);
+    const meta = [
+      t.date !== d ? formatDay(t.date) : '',
+      s?.name ?? '',
+      `esforço ${EFFORT_LABEL[t.eff].toLowerCase()}`,
+      series > 1 ? `série de ${series} dias` : '',
+    ].filter(Boolean).join(', ');
     return (
       <li key={t.id} className={t.done ? 'task done' : 'task'}>
         <div className="task-line">
@@ -252,10 +272,12 @@ function Tasks() {
           </label>
           <More label={`Ações para ${t.title}`} items={[
             { label: 'Focar nisso', hidden: t.done, onSelect: () => focusOn({ kind: 'task', id: t.id, title: t.title, subj: t.subj }) },
-            { label: t.steps?.length ? 'Dividir de novo com IA' : 'Dividir em passos com IA', hidden: t.done || ai.status !== 'ready', onSelect: () => void split(t) },
+            { label: 'Editar', onSelect: () => edit(t) },
+            { label: 'Repetir na próxima semana', onSelect: () => repeat(t) },
             { label: 'Passar para amanhã', hidden: t.done, onSelect: () => void gw.tasks.save({ ...t, date: addDays(d, 1) }) },
-            { label: 'Editar', onSelect: () => { setDraft({ id: t.id, title: t.title, pri: t.pri, eff: t.eff, subj: t.subj, date: t.date }); document.getElementById('t-title')?.focus(); } },
+            { label: t.steps?.length ? 'Dividir de novo com IA' : 'Dividir em passos com IA', hidden: t.done || ai.status !== 'ready', onSelect: () => void split(t) },
             { label: 'Apagar passos', hidden: !t.steps?.length, onSelect: () => void gw.tasks.save({ ...t, steps: [] }) },
+            { label: `Apagar série de ${groupSize(t)} dias`, hidden: groupSize(t) < 2, danger: true, onSelect: () => removeSeries(t) },
             { label: 'Apagar', danger: true, onSelect: () => remove(t) },
           ]} />
         </div>
@@ -279,27 +301,9 @@ function Tasks() {
   return (
     <section className="tasks" aria-labelledby="tasks-h">
       <h2 id="tasks-h">Tarefas</h2>
-      <form onSubmit={submit} className="task-form">
-        <input id="t-title" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} placeholder="O que precisa ser feito?" aria-label="Tarefa" maxLength={140} required />
-        <div className="fields">
-          <label className="field">Prioridade
-            <select value={draft.pri} onChange={(e) => setDraft({ ...draft, pri: Number(e.target.value) as Priority })}>
-              <option value={1}>Alta</option><option value={2}>Média</option><option value={3}>Baixa</option>
-            </select>
-          </label>
-          <label className="field">Esforço
-            <select value={draft.eff} onChange={(e) => setDraft({ ...draft, eff: e.target.value as Effort })}>
-              <option value="leve">Leve</option><option value="medio">Médio</option><option value="pesado">Pesado</option>
-            </select>
-          </label>
-          <label className="field">Matéria<SubjectSelect id="t-subj" value={draft.subj} onChange={(v) => setDraft({ ...draft, subj: v })} /></label>
-          <label className="field">Dia<input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} /></label>
-        </div>
-        <div className="row-actions">
-          <button className="primary">{draft.id ? 'Salvar alterações' : 'Adicionar tarefa'}</button>
-          {draft.id && <button type="button" className="text" onClick={() => setDraft(emptyDraft())}>Cancelar edição</button>}
-        </div>
-      </form>
+      <div ref={formRef} className="task-form-wrap">
+        <TaskForm editing={editing} onDone={() => setEditing(null)} />
+      </div>
       {highs > 3 && <p className="warn">Você tem {highs} prioridades altas para hoje. Escolha no máximo três, o resto espera.</p>}
 
       {late.length > 0 && (<><h3 className="group late">Atrasadas, {late.length}</h3><ul className="list">{late.map(row)}</ul></>)}

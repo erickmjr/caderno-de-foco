@@ -20,6 +20,8 @@ export interface Task {
   doneAt: string | null;
   created: number;
   steps?: Step[]; // passos gerados pela IA ou escritos à mão
+  /** Tarefas criadas juntas por um intervalo compartilham este id e podem ser editadas/apagadas em série. */
+  group?: string;
 }
 
 export interface Subject {

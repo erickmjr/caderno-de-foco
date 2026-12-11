@@ -2,6 +2,7 @@ import { useEffect, useState, type MouseEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { AppUser } from '../application/ports';
 import { AiButton } from './AiSettings';
+import { Agenda } from './Agenda';
 import { Login } from './Login';
 import { Study } from './Study';
 import { Today } from './Today';
@@ -11,8 +12,9 @@ import { TimerProvider } from './timer';
 
 const VIEWS = [
   { id: 'hoje', label: 'Hoje' },
+  { id: 'agenda', label: 'Agenda' },
   { id: 'estudos', label: 'Estudos' },
-  { id: 'semana', label: 'Hábitos e semana' },
+  { id: 'semana', label: 'Semana' },
 ] as const;
 type View = (typeof VIEWS)[number]['id'];
 
@@ -22,13 +24,20 @@ const readHash = (): View => {
 };
 
 // Trocar de aba é folhear: o navegador desenha o estado antigo e o novo com um fade curto.
+// A direção acompanha a ordem das abas, então avançar e voltar não parecem a mesma coisa.
 // Sem a API (ou com movimento reduzido), a troca é instantânea.
+type Fold = 'next' | 'prev';
 type ViewTransitionDocument = Document & {
-  startViewTransition?: (callback: () => void) => unknown;
+  startViewTransition?: (callback: () => void) => { finished: Promise<void> };
 };
 const canFold = () =>
   typeof (document as ViewTransitionDocument).startViewTransition === 'function' &&
   !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Garante que só a transição mais recente apaga a direção guardada no <html>. */
+let foldToken = 0;
+/** Uma transição por vez: começar outra no meio faz o navegador pular a anterior. */
+let activeFold: { finished: Promise<void> } | null = null;
 
 export function App({ configured }: { configured: boolean }) {
   const { auth } = useServices();
@@ -53,7 +62,12 @@ function Shell() {
   const { auth } = useServices();
   const [view, setView] = useState<View>(readHash);
   useEffect(() => {
-    const on = () => setView(readHash());
+    const on = () => {
+      // Voltar/avançar do navegador não tem direção previsível: só assenta a página.
+      foldToken += 1;
+      delete document.documentElement.dataset.fold;
+      setView(readHash());
+    };
     window.addEventListener('hashchange', on);
     window.addEventListener('popstate', on);
     return () => {
@@ -71,9 +85,31 @@ function Shell() {
       window.scrollTo(0, 0);
       window.history.pushState(null, '', `#${next}`);
     };
+    const order = (v: View) => VIEWS.findIndex((x) => x.id === v);
+    const root = document.documentElement;
+    const fold: Fold = order(next) >= order(view) ? 'next' : 'prev';
     const doc = document as ViewTransitionDocument;
-    if (canFold() && doc.startViewTransition) doc.startViewTransition(() => flushSync(apply));
-    else apply();
+    if (canFold() && doc.startViewTransition && !activeFold) {
+      root.dataset.fold = fold;
+      const token = ++foldToken;
+      try {
+        const transition = doc.startViewTransition(() => flushSync(apply));
+        activeFold = transition;
+        const clear = () => {
+          if (token === foldToken) delete root.dataset.fold;
+          if (activeFold === transition) activeFold = null;
+        };
+        // Se outra transição começar antes, esta é pulada e a promise rejeita: só limpamos.
+        void transition.finished.then(clear, clear);
+        // Rede de segurança: em aba oculta a transição pode demorar a terminar.
+        window.setTimeout(clear, 900);
+      } catch {
+        delete root.dataset.fold;
+        apply();
+      }
+    } else {
+      apply();
+    }
   };
 
   return (
@@ -100,6 +136,7 @@ function Shell() {
       )}
       <main className="wrap view" aria-busy={!ready}>
         {view === 'hoje' && <Today />}
+        {view === 'agenda' && <Agenda />}
         {view === 'estudos' && <Study />}
         {view === 'semana' && <Week />}
       </main>
