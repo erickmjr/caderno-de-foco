@@ -4,6 +4,7 @@ import { rankCandidates, type Candidate } from '../domain/nextStep';
 import { completeReview } from '../domain/spaced';
 import { DURATIONS, EFFORT_LABEL, ENERGY_LABEL, type Effort, type Energy, type Priority, type Task } from '../domain/types';
 import { Dot, Empty, More, SubjectSelect, useSubjects } from './components/common';
+import { Readings } from './Readings';
 import { newId, useAi, useData, useToast } from './state';
 import { useTimer } from './timer';
 
@@ -16,6 +17,7 @@ export function Today() {
         <TimerCard />
       </div>
       <Tasks />
+      <Readings />
     </div>
   );
 }
@@ -78,7 +80,7 @@ function NextStep() {
   return (
     <section className="next" aria-labelledby="next-h">
       <p className="next-label">Próximo passo{list.length > 1 ? `, opção ${(skip % list.length) + 1} de ${list.length}` : ''}</p>
-      <h2 id="next-h" className="next-title"><mark>{c.title}</mark></h2>
+      <h2 id="next-h" className="next-title"><mark className="sweep">{c.title}</mark></h2>
       {c.firstStep && <p className="next-step">Comece por: {c.firstStep}</p>}
       <p className="next-why">
         {subject && <><Dot color={subject.color} />{subject.name}. </>}
@@ -114,16 +116,29 @@ function TimerCard() {
   const todays = sessions.filter((s) => s.d === d);
   const mins = todays.reduce((a, s) => a + s.m, 0);
   const pristine = !state.running && state.left === state.total;
+  // O mostrador se preenche conforme o bloco avança: risco a risco, como tinta secando.
+  const lit = Math.round((1 - progress) * TICKS.length);
 
   return (
-    <section className="timer" aria-label="Timer de foco">
+    <section className={`timer${state.running ? ' running' : ''}${focus ? '' : ' rest'}`} aria-label="Timer de foco">
       <div className="dial">
         <svg viewBox="0 0 220 220" aria-hidden="true">
+          <defs>
+            <linearGradient id="inkFocus" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" className="ink-0" />
+              <stop offset="0.62" className="ink-1" />
+              <stop offset="1" className="ink-2" />
+            </linearGradient>
+            <linearGradient id="inkRest" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" className="rest-0" />
+              <stop offset="1" className="rest-1" />
+            </linearGradient>
+          </defs>
           {TICKS.map((k, i) => (
-            <line key={i} x1={k.x1} y1={k.y1} x2={k.x2} y2={k.y2} className={k.major ? 'tick major' : 'tick'} />
+            <line key={i} x1={k.x1} y1={k.y1} x2={k.x2} y2={k.y2} className={`${k.major ? 'tick major' : 'tick'}${i < lit ? ' lit' : ''}`} />
           ))}
           <circle cx="110" cy="110" r={R} className="track" />
-          <circle cx="110" cy="110" r={R} className={focus ? 'prog' : 'prog rest'} strokeDasharray={C} strokeDashoffset={C * (1 - progress)} />
+          <circle cx="110" cy="110" r={R} className={`prog${focus ? '' : ' rest'}`} stroke={focus ? 'url(#inkFocus)' : 'url(#inkRest)'} strokeDasharray={C} strokeDashoffset={C * progress} />
         </svg>
         <div className="face">
           <span className="face-mode">{focus ? (state.running ? 'Focando' : 'Foco') : 'Pausa'}</span>

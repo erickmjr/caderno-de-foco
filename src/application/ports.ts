@@ -1,7 +1,7 @@
 // Portas: o que a aplicação precisa do mundo de fora, sem dizer como.
 // Firebase e OpenCode são só uma das formas de cumprir esses contratos (ver src/infrastructure).
 
-import type { Exam, Habit, Question, Session, Settings, Subject, Task, Topic, WeekNotes } from '../domain/types';
+import type { Exam, Habit, Question, Reading, Session, Settings, Subject, Task, Topic, WeekNotes } from '../domain/types';
 
 export interface AppUser {
   uid: string;
@@ -50,4 +50,5 @@ export interface AiProvider {
   status(): Promise<AiStatus>;
   breakTask(input: { title: string; subject?: string; effort: string; minutes: number }): Promise<string[]>;
   reviewQuestions(input: { topic: string; subject?: string }): Promise<Question[]>;
+  recommendReadings(input: { topic: string; subject?: string; context?: string; upcoming?: string[] }): Promise<Reading[]>;
 }

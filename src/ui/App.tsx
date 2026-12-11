@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
+import { flushSync } from 'react-dom';
 import type { AppUser } from '../application/ports';
 import { AiButton } from './AiSettings';
 import { Login } from './Login';
@@ -19,6 +20,15 @@ const readHash = (): View => {
   const h = window.location.hash.slice(1);
   return (VIEWS.some((v) => v.id === h) ? h : 'hoje') as View;
 };
+
+// Trocar de aba é folhear: o navegador desenha o estado antigo e o novo com um fade curto.
+// Sem a API (ou com movimento reduzido), a troca é instantânea.
+type ViewTransitionDocument = Document & {
+  startViewTransition?: (callback: () => void) => unknown;
+};
+const canFold = () =>
+  typeof (document as ViewTransitionDocument).startViewTransition === 'function' &&
+  !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function App({ configured }: { configured: boolean }) {
   const { auth } = useServices();
@@ -45,8 +55,26 @@ function Shell() {
   useEffect(() => {
     const on = () => setView(readHash());
     window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
+    window.addEventListener('popstate', on);
+    return () => {
+      window.removeEventListener('hashchange', on);
+      window.removeEventListener('popstate', on);
+    };
   }, []);
+
+  const go = (next: View) => (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    if (next === view) return;
+    const apply = () => {
+      setView(next);
+      window.scrollTo(0, 0);
+      window.history.pushState(null, '', `#${next}`);
+    };
+    const doc = document as ViewTransitionDocument;
+    if (canFold() && doc.startViewTransition) doc.startViewTransition(() => flushSync(apply));
+    else apply();
+  };
 
   return (
     <>
@@ -62,7 +90,7 @@ function Shell() {
           </div>
           <nav className="tabs" aria-label="Seções">
             {VIEWS.map((v) => (
-              <a key={v.id} href={`#${v.id}`} aria-current={view === v.id ? 'page' : undefined}>{v.label}</a>
+              <a key={v.id} href={`#${v.id}`} onClick={go(v.id)} aria-current={view === v.id ? 'page' : undefined}>{v.label}</a>
             ))}
           </nav>
         </div>

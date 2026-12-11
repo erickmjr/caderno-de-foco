@@ -39,7 +39,7 @@ function AiForm({ onClose }: { onClose: () => void }) {
     <form onSubmit={submit}>
       <h2 id="ai-h">IA local com OpenCode</h2>
       <p className="lead">
-        A IA só funciona no computador onde o OpenCode está rodando. No celular, ou com o OpenCode fechado, o app segue normal, só sem os botões de IA.
+        A IA só funciona no computador onde o OpenCode está rodando (versão 1.x ou 2.x). No celular, ou com o OpenCode fechado, o app segue normal, só sem os blocos de IA.
       </p>
       <p className={`ai-state ${ai.status}`} role="status">{STATUS_TEXT[ai.status]}</p>
       <label className="field">Endereço do servidor
@@ -49,10 +49,10 @@ function AiForm({ onClose }: { onClose: () => void }) {
         <input type="password" autoComplete="off" value={cfg.password} onChange={(e) => setCfg({ ...cfg, password: e.target.value })} />
       </label>
       <label className="field">Modelo, opcional
-        <input value={cfg.model} onChange={(e) => setCfg({ ...cfg, model: e.target.value })} placeholder="provedor/modelo, por exemplo ollama/llama3.2" />
+        <input value={cfg.model} onChange={(e) => setCfg({ ...cfg, model: e.target.value })} placeholder="provedor/modelo, por exemplo opencode/big-pickle" />
       </label>
       <p className="small muted">
-        A senha fica guardada só neste navegador. Para o OpenCode aceitar este app, inicie o servidor com <code>--cors {origin}</code>.
+        A senha fica guardada só neste navegador. Para o OpenCode aceitar este app, inicie o servidor com <code>--cors {origin}</code>. Na versão 2.x, as leituras usam a busca da web do próprio servidor.
       </p>
       <div className="row-actions">
         <button className="primary">Salvar e testar</button>

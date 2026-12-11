@@ -26,7 +26,6 @@ export function Login({ configured }: { configured: boolean }) {
 
   return (
     <main className="cover">
-      <div className="cover-spiral" aria-hidden="true" />
       <form className="label-card" onSubmit={submit} aria-labelledby="cover-h">
         <h1 id="cover-h">Caderno de foco</h1>
         {!configured && (

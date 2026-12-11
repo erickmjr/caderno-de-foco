@@ -42,6 +42,26 @@ export interface Question {
   a: string;
 }
 
+/** Leitura sugerida pela IA, sempre numa das três faixas de tempo. */
+export type ReadingLevel = 'curto' | 'medio' | 'longo';
+
+export interface Reading {
+  title: string;
+  author?: string;
+  level: ReadingLevel;
+  minutes?: number;
+  url?: string;
+  note: string;
+}
+
+export const READING_LEVELS: ReadingLevel[] = ['curto', 'medio', 'longo'];
+export const READING_LABEL: Record<ReadingLevel, string> = { curto: 'Curto', medio: 'Médio', longo: 'Longo' };
+export const READING_HINT: Record<ReadingLevel, string> = {
+  curto: 'até 15 min',
+  medio: '20 a 60 min',
+  longo: 'livro, curso ou paper',
+};
+
 export interface Topic {
   id: string;
   title: string;
